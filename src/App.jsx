@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDownToLine, ArrowLeft, ArrowUpRight, BookOpen, Check, ChevronRight,
+  ArrowDownToLine, ArrowUpRight, Check, ChevronRight,
   ExternalLink, File, FileArchive, FileImage, FileText, Folder, FolderPlus,
-  Globe, Link as LinkIcon, LoaderCircle, LogIn, LogOut, Menu, Plus, Search,
+  Link as LinkIcon, LoaderCircle, LogIn, LogOut, Menu, Plus, Search,
   ShieldCheck, Trash2, UploadCloud, X
 } from 'lucide-react';
-import { supabase, supabaseReady, BUCKET } from './lib/supabase';
+import { supabase, BUCKET } from './lib/supabase.js';
 
 const emailForContact = 'zuhaib031555@gmail.com';
 
-function fileIcon(name = '') {
-  const ext = name.split('.').pop()?.toLowerCase();
+function fileIcon(name) {
+  const ext = name?.split('.').pop()?.toLowerCase();
   if (['zip','rar','7z'].includes(ext)) return <FileArchive />;
   if (['png','jpg','jpeg','gif','webp'].includes(ext)) return <FileImage />;
   if (['pdf','doc','docx','txt'].includes(ext)) return <FileText />;
@@ -24,9 +24,10 @@ export default function App() {
   const [view, setView] = useState('Home');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [contentError, setContentError] = useState('');
   const [notice, setNotice] = useState('');
   const [session, setSession] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminUserId, setAdminUserId] = useState(null);
   const [showLogin, setShowLogin] = useState(false);
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [showResourceForm, setShowResourceForm] = useState(false);
@@ -46,6 +47,9 @@ export default function App() {
   const [editingResource, setEditingResource] = useState(null);
   const [editingFolder, setEditingFolder] = useState(null);
 
+  const userId = session?.user.id;
+  const isAdmin = Boolean(userId && userId === adminUserId);
+
   const parentFolders = useMemo(
     () => folders.filter(f => (f.parent_id || null) === (currentFolder?.id || null)),
     [folders, currentFolder]
@@ -57,39 +61,54 @@ export default function App() {
   }, [resources, currentFolder, search]);
 
   async function loadContent() {
-    if (!supabaseReady) return;
-    setBusy(true); setError('');
-    const [f, r] = await Promise.all([
-      supabase.from('folders').select('*').eq('is_published', true).order('sort_order'),
-      supabase.from('resources').select('*').eq('is_published', true).order('sort_order')
-    ]);
-    if (f.error) setError(f.error.message);
-    else setFolders(f.data || []);
-    if (r.error) setError(r.error.message);
-    else setResources(r.data || []);
-    setBusy(false);
-  }
-
-  async function checkAdmin(user) {
-    if (!user) { setIsAdmin(false); return; }
-    const { data, error: adminError } = await supabase
-      .from('admin_users').select('user_id').eq('user_id', user.id).maybeSingle();
-    setIsAdmin(!adminError && Boolean(data));
+    if (!supabase) return;
+    setBusy(true); setError(''); setContentError('');
+    const failureMessage = 'The library couldn’t be loaded. Please reload the page to try again.';
+    try {
+      const [foldersResult, resourcesResult] = await Promise.all([
+        supabase.from('folders').select('*').eq('is_published', true).order('sort_order'),
+        supabase.from('resources').select('*').eq('is_published', true).order('sort_order')
+      ]);
+      if (!foldersResult.error) setFolders(foldersResult.data || []);
+      if (!resourcesResult.error) setResources(resourcesResult.data || []);
+      if (foldersResult.error || resourcesResult.error) setContentError(failureMessage);
+    } catch {
+      setContentError(failureMessage);
+    } finally {
+      setBusy(false);
+    }
   }
 
   useEffect(() => {
-    if (!supabaseReady) return;
+    if (!supabase) return;
     loadContent();
-    supabase.auth.getSession().then(async ({ data }) => {
-      setSession(data.session);
-      await checkAdmin(data.session?.user);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      await checkAdmin(nextSession?.user);
     });
     return () => listener.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!supabase || !userId) return;
+    let active = true;
+
+    async function checkAdmin() {
+      try {
+        const { data, error: adminError } = await supabase
+          .from('admin_users').select('user_id').eq('user_id', userId).maybeSingle();
+        if (adminError) throw adminError;
+        if (active) setAdminUserId(data ? userId : null);
+      } catch {
+        if (active) {
+          setAdminUserId(null);
+          setError('Admin access couldn’t be verified. Please reload the page to try again.');
+        }
+      }
+    }
+
+    checkAdmin();
+    return () => { active = false; };
+  }, [userId]);
 
   function message(text) {
     setNotice(text);
@@ -105,8 +124,9 @@ export default function App() {
   }
 
   async function logout() {
-    await supabase.auth.signOut();
-    setIsAdmin(false); setSession(null); message('Logged out.');
+    const { error } = await supabase.auth.signOut();
+    if (error) { setError(error.message); return; }
+    setAdminUserId(null); setSession(null); message('Logged out.');
   }
 
   async function saveFolder(e) {
@@ -219,7 +239,8 @@ export default function App() {
   let cursor = currentFolder;
   while (cursor) { currentPath.unshift(cursor); cursor = folders.find(f => f.id === cursor.parent_id); }
 
-  if (!supabaseReady) return <main className="setup"><div className="brand-mark">SS</div><p className="eyebrow">KAISER CONFIGS</p><h1>Something Secrets</h1><p>Supabase connection is not configured yet.</p><p>Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file, then restart the app.</p></main>;
+  const libraryError = supabase ? contentError : 'The library is temporarily unavailable. Please try again later.';
+  const errorAlert = error && <div className="alert error" role="alert">{error}</div>;
 
   return (
     <div className="app-shell">
@@ -227,11 +248,15 @@ export default function App() {
         <a className="brand" href="#" onClick={() => {setCurrentFolder(null);setView('Home')}}>
           <span className="brand-icon">S</span><span><b>SOMETHING<span>SECRETS</span></b><small>BY KAISER CONFIGS</small></span>
         </a>
-        <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu"><Menu /></button>
-        <nav className={mobileMenu ? 'nav open' : 'nav'}>
+        <button className="menu-button" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu" aria-expanded={mobileMenu} aria-controls="site-nav"><Menu /></button>
+        <nav id="site-nav" className={mobileMenu ? 'nav open' : 'nav'}>
           {nav.map(n => <button key={n} className={view === n ? 'nav-link active' : 'nav-link'} onClick={() => {setView(n);setCurrentFolder(null);setMobileMenu(false)}}>{n}</button>)}
         </nav>
-        <button className="admin-entry" onClick={() => isAdmin ? logout() : setShowLogin(true)}>
+        <button className="admin-entry" disabled={!supabase} onClick={() => {
+          setError('');
+          if (isAdmin) logout();
+          else setShowLogin(true);
+        }}>
           {isAdmin ? <><LogOut size={16}/> Logout</> : <><ShieldCheck size={16}/> Admin</>}
         </button>
       </header>
@@ -249,20 +274,21 @@ export default function App() {
         view === 'Links' ? <section className="content-section"><p className="eyebrow">QUICK ACCESS</p><h2>Useful <em>links.</em></h2><p>External links added by the administrator will appear inside their folders.</p></section> :
         view !== 'Contact' && <section className="content-section">
           <div className="section-head">
-            <div><p className="eyebrow">{currentFolder ? 'BROWSING LIBRARY' : 'EXPLORE THE COLLECTION'}</p><h2>{currentFolder ? currentFolder.name : view === 'Easy Access' ? 'Easy <em>Access.</em>' : view === 'Get Sources' ? 'Get <em>Sources.</em>' : 'Daily <em>Series.</em>'}</h2></div>
+            <div><p className="eyebrow">{currentFolder ? 'BROWSING LIBRARY' : 'EXPLORE THE COLLECTION'}</p><h2>{currentFolder ? currentFolder.name : view === 'Easy Access' ? <>Easy <em>Access.</em></> : view === 'Get Sources' ? <>Get <em>Sources.</em></> : <>Daily <em>Series.</em></>}</h2></div>
             {isAdmin && <div className="admin-actions"><button className="outline-btn" onClick={() => {setEditingFolder(null);setFolderName('');setFolderDescription('');setDailySeries(false);setShowFolderForm(true)}}><FolderPlus size={16}/> New folder</button>{currentFolder && <button className="primary-btn small" onClick={() => {resetResourceForm();setShowResourceForm(true)}}><Plus size={16}/> Add resource</button>}</div>}
           </div>
           {currentFolder && <div className="breadcrumbs"><button onClick={() => setCurrentFolder(null)}>Home</button>{currentPath.map(p => <span key={p.id}><ChevronRight size={14}/><button onClick={() => setCurrentFolder(p)}>{p.name}</button></span>)}</div>}
           {!currentFolder && <div className="toolbar"><div className="searchbox"><Search size={17}/><input placeholder="Search resources and folders..." value={search} onChange={e => setSearch(e.target.value)}/></div><span>{folders.length} FOLDERS · {resources.length} RESOURCES</span></div>}
           {busy && <p className="loading"><LoaderCircle className="spin"/> Loading library...</p>}
-          {error && <div className="alert error">{error}</div>}
+          {libraryError && <div className="alert error" role="alert">{libraryError}</div>}
+          {!showLogin && !showFolderForm && !showResourceForm && errorAlert}
           <div className="folder-grid">
             {parentFolders.filter(f => view !== 'Home' || !f.is_daily_series).filter(f => view !== 'Easy Access' || !f.is_daily_series).map(folder => <article className="folder-card" key={folder.id}>
               <button className="folder-main" onClick={() => setCurrentFolder(folder)}><span className="folder-icon"><Folder/></span><span className="folder-info"><b>{folder.name}</b><small>{folder.description || 'Open collection'}</small></span><ChevronRight className="chev"/></button>
               {isAdmin && <div className="card-admin"><button onClick={() => renameFolder(folder)}>Rename</button><button onClick={() => deleteFolder(folder)}><Trash2 size={13}/> Delete</button></div>}
             </article>)}
           </div>
-          {parentFolders.length === 0 && visibleResources.length === 0 && !busy && <div className="empty"><Folder size={28}/><b>Nothing here yet</b><span>New resources will appear here when published.</span></div>}
+          {parentFolders.length === 0 && visibleResources.length === 0 && !busy && !libraryError && <div className="empty"><Folder size={28}/><b>Nothing here yet</b><span>New resources will appear here when published.</span></div>}
           {visibleResources.length > 0 && <><div className="subheading"><span>AVAILABLE RESOURCES</span><i></i></div><div className="resource-list">
             {visibleResources.map(r => <article className="resource-card" key={r.id}>
               <div className="resource-type">{r.resource_type === 'link' ? <LinkIcon/> : fileIcon(r.file_name)}</div>
@@ -276,11 +302,11 @@ export default function App() {
       </main>
       <footer><div className="footer-brand">SOMETHING <span>SECRETS</span></div><span>© KAISER CONFIGS</span><a href={`mailto:${emailForContact}`}>{emailForContact}</a></footer>
 
-      {showLogin && <div className="modal-backdrop" onClick={() => setShowLogin(false)}><form className="modal" onSubmit={login} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowLogin(false)}><X/></button><p className="eyebrow">RESTRICTED ACCESS</p><h2>Admin <em>login.</em></h2><label>Email<input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} required/></label><label>Password<input type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} required/></label><button className="primary-btn full" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'} <LogIn size={16}/></button></form></div>}
+      {showLogin && <div className="modal-backdrop" onClick={() => setShowLogin(false)}><form className="modal" onSubmit={login} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowLogin(false)}><X/></button><p className="eyebrow">RESTRICTED ACCESS</p><h2>Admin <em>login.</em></h2><label>Email<input type="email" value={loginEmail} onChange={e => setLoginEmail(e.target.value)} required/></label><label>Password<input type="password" value={loginPassword} onChange={e => setLoginPassword(e.target.value)} required/></label>{errorAlert}<button className="primary-btn full" disabled={busy}>{busy ? 'Signing in...' : 'Sign in'} <LogIn size={16}/></button></form></div>}
 
-      {showFolderForm && <div className="modal-backdrop" onClick={() => setShowFolderForm(false)}><form className="modal" onSubmit={saveFolder} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowFolderForm(false)}><X/></button><p className="eyebrow">LIBRARY MANAGEMENT</p><h2>New <em>folder.</em></h2><label>Folder name<input value={folderName} onChange={e => setFolderName(e.target.value)} required/></label><label>Description<textarea value={folderDescription} onChange={e => setFolderDescription(e.target.value)}/></label><label className="check-label"><input type="checkbox" checked={dailySeries} onChange={e => setDailySeries(e.target.checked)}/> Add to Daily Series</label><button className="primary-btn full" disabled={busy}>Save folder <Check size={16}/></button></form></div>}
+      {showFolderForm && <div className="modal-backdrop" onClick={() => setShowFolderForm(false)}><form className="modal" onSubmit={saveFolder} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowFolderForm(false)}><X/></button><p className="eyebrow">LIBRARY MANAGEMENT</p><h2>New <em>folder.</em></h2><label>Folder name<input value={folderName} onChange={e => setFolderName(e.target.value)} required/></label><label>Description<textarea value={folderDescription} onChange={e => setFolderDescription(e.target.value)}/></label><label className="check-label"><input type="checkbox" checked={dailySeries} onChange={e => setDailySeries(e.target.checked)}/> Add to Daily Series</label>{errorAlert}<button className="primary-btn full" disabled={busy}>Save folder <Check size={16}/></button></form></div>}
 
-      {showResourceForm && <div className="modal-backdrop" onClick={() => setShowResourceForm(false)}><form className="modal" onSubmit={saveResource} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowResourceForm(false)}><X/></button><p className="eyebrow">ADD TO {currentFolder?.name?.toUpperCase()}</p><h2>New <em>resource.</em></h2><label>Resource title<input value={resourceTitle} onChange={e => setResourceTitle(e.target.value)} required/></label><label>Description<textarea value={resourceDescription} onChange={e => setResourceDescription(e.target.value)}/></label><label>Resource type<select value={resourceType} onChange={e => setResourceType(e.target.value)}><option value="file">Upload a file</option><option value="link">External link</option></select></label>{resourceType === 'file' ? <label>Choose file<input type="file" onChange={e => setSelectedFile(e.target.files?.[0] || null)} required={!editingResource}/></label> : <label>External URL<input type="url" value={externalUrl} onChange={e => setExternalUrl(e.target.value)} placeholder="https://..." required/></label>}<button className="primary-btn full" disabled={busy}>{busy ? 'Saving...' : 'Publish resource'} <UploadCloud size={16}/></button></form></div>}
+      {showResourceForm && <div className="modal-backdrop" onClick={() => setShowResourceForm(false)}><form className="modal" onSubmit={saveResource} onClick={e => e.stopPropagation()}><button type="button" className="modal-close" onClick={() => setShowResourceForm(false)}><X/></button><p className="eyebrow">ADD TO {currentFolder?.name?.toUpperCase()}</p><h2>New <em>resource.</em></h2><label>Resource title<input value={resourceTitle} onChange={e => setResourceTitle(e.target.value)} required/></label><label>Description<textarea value={resourceDescription} onChange={e => setResourceDescription(e.target.value)}/></label><label>Resource type<select value={resourceType} onChange={e => setResourceType(e.target.value)}><option value="file">Upload a file</option><option value="link">External link</option></select></label>{resourceType === 'file' ? <label>Choose file<input type="file" onChange={e => setSelectedFile(e.target.files?.[0] || null)} required={!editingResource}/></label> : <label>External URL<input type="url" value={externalUrl} onChange={e => setExternalUrl(e.target.value)} placeholder="https://..." required/></label>}{errorAlert}<button className="primary-btn full" disabled={busy}>{busy ? 'Saving...' : 'Publish resource'} <UploadCloud size={16}/></button></form></div>}
       {notice && <div className="toast"><Check size={16}/>{notice}</div>}
     </div>
   );

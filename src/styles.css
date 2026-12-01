@@ -1,4 +1,13 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap');
+.setup a{color:inherit}.admin-entry:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:480px){
+  .topbar .brand{gap:8px}
+  .topbar .brand-icon{width:30px;height:30px;font-size:18px}
+  .topbar .brand b{font-size:11px;letter-spacing:.65px}
+  .topbar .menu-button{margin-right:4px}
+  .topbar .admin-entry{gap:5px;padding-inline:7px;white-space:nowrap}
+  header.topbar{padding-inline:12px}
+}
 :root{font-family:'DM Sans',sans-serif;color:#f4f3f1;background:#090909;font-synthesis:none;text-rendering:optimizeLegibility;font-weight:400;--red:#e33b43;--muted:#92918f;--line:#242424}
 *{box-sizing:border-box}body{margin:0;min-width:320px;background:#090909}button,input,textarea,select{font:inherit}button{cursor:pointer;color:inherit}.app-shell{max-width:1440px;margin:auto;min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#171112 0%,#090909 36rem)}
 .topbar{height:82px;padding:0 clamp(20px,5vw,76px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #202020;position:relative;z-index:5;background:#090909e8;backdrop-filter:blur(12px)}

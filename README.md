@@ -11,8 +11,9 @@ VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=sb_publishable_YOUR_KEY
 ```
 
-Use the Supabase **Project URL** without `/rest/v1/` and the **Publishable key**.
-Never put a Supabase Secret key in frontend code.
+Use the Supabase **Project URL** and **Publishable key** (or legacy `anon` key).
+If the URL was copied from the REST endpoint, the app strips the `/rest/v1` suffix before connecting.
+Vite includes `VITE_` variables in the browser bundle, so never use a Supabase secret or `service_role` key here.
 
 ## Existing Supabase schema expected
 
@@ -36,4 +37,6 @@ npm run dev
 Build command: `npm run build`
 Publish directory: `dist`
 
-Add the two environment variables above in Netlify site environment variables, then deploy.
+Set both variables for the Netlify build contexts that need Supabase (including production and Deploy Previews).
+Redeploy after changing them: Vite reads them at build time.
+If the settings are missing or invalid, the homepage still renders and shows a library availability notice.
