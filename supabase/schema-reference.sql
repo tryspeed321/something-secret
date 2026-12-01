@@ -1,0 +1,9 @@
+-- REFERENCE ONLY: Your Supabase tables have already been created.
+-- Do NOT run this file in SQL Editor.
+-- This app expects:
+-- folders(id, parent_id, name, description, is_daily_series, is_published, sort_order, created_at)
+-- resources(id, folder_id, title, description, resource_type, file_path, file_name,
+--           file_size, mime_type, external_url, is_published, sort_order, created_at)
+-- admin_users(user_id)
+-- public.is_admin()
+-- Storage bucket: something-secrets-files
