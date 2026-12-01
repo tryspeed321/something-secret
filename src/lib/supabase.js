@@ -4,6 +4,8 @@
   const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
   
   export const supabaseReady = Boolean(url && key);
-  export const supabase = supabaseReady ? createClient(url, key) : null;
+  export const supabase = supabaseReady
+  ? createClient(url.replace(/\/rest\/v1\/?$/, ''), key)
+  : null;
   
   export const BUCKET = 'something-secrets-files';
